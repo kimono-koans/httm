@@ -125,7 +125,8 @@ impl MapOfAliases {
             // but defaults to current working directory if empty
             let local_dir = opt_local_dir.unwrap_or_else(|| pwd.into());
 
-            (snap_dir, local_dir)
+            // same <LOCAL_DIR>:<REMOTE_DIR> order as MAP_ALIASES pairs
+            (local_dir, snap_dir)
         });
 
         if let Some(value) = snap_point {
@@ -175,5 +176,67 @@ impl MapOfAliases {
         Ok(Some(Self {
             inner: map_of_aliases,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::filesystem::mounts::LinkType;
+    use std::path::PathBuf;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("httm-aliases-test-{}-{name}", std::process::id()));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn remote_dir_maps_local_dir_to_remote_dataset() {
+        let tmp = TempDir::new("remote-dir");
+        let remote_dir = tmp.0.join("remote");
+        let local_dir = tmp.0.join("local");
+        std::fs::create_dir_all(remote_dir.join(".zfs").join("snapshot")).unwrap();
+        std::fs::create_dir_all(&local_dir).unwrap();
+
+        let mut map_of_datasets: HashMap<Arc<Path>, DatasetMetadata> = HashMap::new();
+        map_of_datasets.insert(
+            remote_dir.as_path().into(),
+            DatasetMetadata {
+                source: Path::new("pool/remote").into(),
+                fs_type: FilesystemType::Zfs,
+                link_type: LinkType::Local,
+            },
+        );
+
+        let remote_arg = remote_dir.to_string_lossy().into_owned();
+        let local_arg = local_dir.to_string_lossy().into_owned();
+
+        let map_of_aliases = MapOfAliases::new(
+            &map_of_datasets,
+            None,
+            Some(&remote_arg),
+            Some(&local_arg),
+            Path::new("/"),
+        )
+        .unwrap()
+        .expect("--remote-dir and --local-dir should produce an alias");
+
+        let remote = map_of_aliases
+            .get(local_dir.as_path())
+            .expect("alias should be keyed by the local dir");
+
+        assert_eq!(remote.remote_dir(), remote_dir.as_path());
     }
 }
