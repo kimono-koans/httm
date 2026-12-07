@@ -125,7 +125,8 @@ impl MapOfAliases {
             // but defaults to current working directory if empty
             let local_dir = opt_local_dir.unwrap_or_else(|| pwd.into());
 
-            (snap_dir, local_dir)
+            // same <LOCAL_DIR>:<REMOTE_DIR> order as MAP_ALIASES pairs
+            (local_dir, snap_dir)
         });
 
         if let Some(value) = snap_point {
@@ -175,5 +176,45 @@ impl MapOfAliases {
         Ok(Some(Self {
             inner: map_of_aliases,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::filesystem::mounts::LinkType;
+
+    #[test]
+    fn remote_dir_maps_local_dir_to_remote_dataset() {
+        let tmp = std::env::temp_dir().join(format!("httm-test-{}", std::process::id()));
+        let remote_dir = tmp.join("remote");
+        let local_dir = tmp.join("local");
+        std::fs::create_dir_all(remote_dir.join(".zfs/snapshot")).unwrap();
+        std::fs::create_dir_all(&local_dir).unwrap();
+
+        let mut map_of_datasets: HashMap<Arc<Path>, DatasetMetadata> = HashMap::new();
+        map_of_datasets.insert(
+            remote_dir.as_path().into(),
+            DatasetMetadata {
+                source: Path::new("pool/remote").into(),
+                fs_type: FilesystemType::Zfs,
+                link_type: LinkType::Local,
+            },
+        );
+
+        let remote_arg = remote_dir.to_string_lossy().into_owned();
+        let local_arg = local_dir.to_string_lossy().into_owned();
+        let map_of_aliases = MapOfAliases::new(
+            &map_of_datasets,
+            None,
+            Some(&remote_arg),
+            Some(&local_arg),
+            Path::new("/"),
+        );
+        std::fs::remove_dir_all(&tmp).unwrap();
+
+        let map_of_aliases = map_of_aliases.unwrap().unwrap();
+        let remote = map_of_aliases.get(local_dir.as_path()).unwrap();
+        assert_eq!(remote.remote_dir(), remote_dir);
     }
 }
