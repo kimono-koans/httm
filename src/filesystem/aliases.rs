@@ -183,31 +183,13 @@ impl MapOfAliases {
 mod tests {
     use super::*;
     use crate::filesystem::mounts::LinkType;
-    use std::path::PathBuf;
-
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("httm-aliases-test-{}-{name}", std::process::id()));
-            std::fs::create_dir_all(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn remote_dir_maps_local_dir_to_remote_dataset() {
-        let tmp = TempDir::new("remote-dir");
-        let remote_dir = tmp.0.join("remote");
-        let local_dir = tmp.0.join("local");
-        std::fs::create_dir_all(remote_dir.join(".zfs").join("snapshot")).unwrap();
+        let tmp = std::env::temp_dir().join(format!("httm-test-{}", std::process::id()));
+        let remote_dir = tmp.join("remote");
+        let local_dir = tmp.join("local");
+        std::fs::create_dir_all(remote_dir.join(".zfs/snapshot")).unwrap();
         std::fs::create_dir_all(&local_dir).unwrap();
 
         let mut map_of_datasets: HashMap<Arc<Path>, DatasetMetadata> = HashMap::new();
@@ -222,21 +204,17 @@ mod tests {
 
         let remote_arg = remote_dir.to_string_lossy().into_owned();
         let local_arg = local_dir.to_string_lossy().into_owned();
-
         let map_of_aliases = MapOfAliases::new(
             &map_of_datasets,
             None,
             Some(&remote_arg),
             Some(&local_arg),
             Path::new("/"),
-        )
-        .unwrap()
-        .expect("--remote-dir and --local-dir should produce an alias");
+        );
+        std::fs::remove_dir_all(&tmp).unwrap();
 
-        let remote = map_of_aliases
-            .get(local_dir.as_path())
-            .expect("alias should be keyed by the local dir");
-
-        assert_eq!(remote.remote_dir(), remote_dir.as_path());
+        let map_of_aliases = map_of_aliases.unwrap().unwrap();
+        let remote = map_of_aliases.get(local_dir.as_path()).unwrap();
+        assert_eq!(remote.remote_dir(), remote_dir);
     }
 }
