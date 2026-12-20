@@ -125,7 +125,7 @@ impl MapOfAliases {
             // but defaults to current working directory if empty
             let local_dir = opt_local_dir.unwrap_or_else(|| pwd.into());
 
-            (snap_dir, local_dir)
+            (local_dir, snap_dir)
         });
 
         if let Some(value) = snap_point {
